@@ -1,0 +1,133 @@
+
+#include <Wire.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
+
+#define SCREEN_WIDTH 128
+#define SCREEN_HEIGHT 64
+
+Adafruit_SSD1306 display(
+  SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1
+);
+
+// Sensor pins
+#define TDS_PIN 34
+#define TURBIDITY_PIN 35
+#define PH_PIN 32
+
+// LED pins
+#define GREEN_LED 25
+#define RED_LED 26
+
+// Calibration values: adjust after calibration
+float phOffset = 0.0;
+
+void setup() {
+  Serial.begin(115200);
+
+  pinMode(GREEN_LED, OUTPUT);
+  pinMode(RED_LED, OUTPUT);
+
+  Wire.begin(21, 22);
+
+  if (!display.begin(
+    SSD1306_SWITCHCAPVCC, 0x3C)) {
+    Serial.println("OLED not found!");
+    while (true);
+  }
+
+  display.clearDisplay();
+  display.setTextColor(SSD1306_WHITE);
+  display.setTextSize(1);
+  display.setCursor(15, 20);
+  display.println("AQUAGUARD");
+  display.setCursor(15, 35);
+  display.println("Starting...");
+  display.display();
+
+  delay(1500);
+}
+
+void loop() {
+
+  // Read sensor voltages
+  float tdsVoltage =
+    analogRead(TDS_PIN) * 3.3 / 4095.0;
+
+  float turbVoltage =
+    analogRead(TURBIDITY_PIN) * 3.3 / 4095.0;
+
+  float phVoltage =
+    analogRead(PH_PIN) * 3.3 / 4095.0;
+
+  // Basic TDS estimation
+  float tdsValue =
+    (133.42 * pow(tdsVoltage, 3)
+    - 255.86 * pow(tdsVoltage, 2)
+    + 857.39 * tdsVoltage) * 0.5;
+
+  if (tdsValue < 0) tdsValue = 0;
+
+  // Basic turbidity estimation
+  float turbidityValue =
+    -1120.4 * sq(turbVoltage)
+    + 5742.3 * turbVoltage
+    - 4352.9;
+
+  if (turbidityValue < 0)
+    turbidityValue = 0;
+
+  // Basic pH estimation
+  // Requires calibration with pH buffer solutions
+  float phValue =
+    7.0 + ((2.5 - phVoltage) / 0.18)
+    + phOffset;
+
+  // Display all three readings
+  display.clearDisplay();
+
+  display.setTextSize(1);
+  display.setCursor(0, 0);
+  display.println("AQUAGUARD MONITOR");
+
+  display.drawLine(0, 11, 127, 11,
+                   SSD1306_WHITE);
+
+  display.setCursor(0, 16);
+  display.print("TDS: ");
+  display.print(tdsValue, 0);
+  display.println(" ppm");
+
+  display.setCursor(0, 30);
+  display.print("Turbidity: ");
+  display.print(turbidityValue, 1);
+  display.println(" NTU*");
+
+  display.setCursor(0, 44);
+  display.print("pH: ");
+  display.println(phValue, 2);
+
+  display.display();
+
+  // Basic indicator thresholds
+  bool waterGood =
+    (tdsValue <= 500 &&
+     turbidityValue <= 5 &&
+     phValue >= 6.5 &&
+     phValue <= 8.5);
+
+  digitalWrite(GREEN_LED,
+               waterGood ? HIGH : LOW);
+
+  digitalWrite(RED_LED,
+               waterGood ? LOW : HIGH);
+
+  Serial.print("TDS: ");
+  Serial.print(tdsValue);
+  Serial.print(" | Turbidity: ");
+  Serial.print(turbidityValue);
+  Serial.print(" | pH: ");
+  Serial.println(phValue);
+
+  delay(1000);
+}
